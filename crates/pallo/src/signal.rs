@@ -15,7 +15,7 @@ struct SignalId(usize);
 impl SignalId {
     fn new(rt: &Rc<Runtime>) -> Self {
         let mut signals = rt.signals.borrow_mut();
-        SignalId(if let Some(slot_idx) = signals.iter().position(|i| i.is_none()) {
+        SignalId(if let Some(slot_idx) = rt.free_signal_slots.borrow_mut().pop() {
             signals[slot_idx] = Some(SignalData { dependents: Default::default() });
             slot_idx
         } else {
@@ -38,7 +38,7 @@ struct ComputedData {
 impl ComputedData {
     fn new(rt: &Rc<Runtime>) -> ComputedId {
         let mut computeds = rt.computeds.borrow_mut();
-        ComputedId(if let Some(slot_idx) = computeds.iter().position(|i| i.is_none()) {
+        ComputedId(if let Some(slot_idx) = rt.free_computed_slots.borrow_mut().pop() {
             computeds[slot_idx] = Some(Self { dependencies: Default::default(), dirty: true });
             slot_idx
         } else {
@@ -53,6 +53,8 @@ impl ComputedData {
 pub struct Runtime {
     computeds: RefCell<Vec<Option<ComputedData>>>,
     signals: RefCell<Vec<Option<SignalData>>>,
+    free_computed_slots: RefCell<Vec<usize>>,
+    free_signal_slots: RefCell<Vec<usize>>,
     current_computed_id: RefCell<Option<ComputedId>>,
 }
 
@@ -219,6 +221,7 @@ impl<T> Drop for Computed<T> {
     fn drop(&mut self) {
         if let Self::Dynamic { rt, id, .. } = self {
             rt.computeds.borrow_mut()[id.0] = None;
+            rt.free_computed_slots.borrow_mut().push(id.0);
         }
     }
 }
@@ -282,6 +285,15 @@ pub struct Signal<T> {
 impl<T> Clone for Signal<T> {
     fn clone(&self) -> Self {
         Self { id: self.id, value: self.value.clone(), rt: self.rt.clone() }
+    }
+}
+
+impl<T> Drop for Signal<T> {
+    fn drop(&mut self) {
+        if Rc::strong_count(&self.value) == 1 {
+            self.rt.signals.borrow_mut()[self.id.0] = None;
+            self.rt.free_signal_slots.borrow_mut().push(self.id.0);
+        }
     }
 }
 
