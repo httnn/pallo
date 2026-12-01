@@ -1,5 +1,3 @@
-use std::cell::UnsafeCell;
-
 use rustc_hash::FxHashMap;
 use skia_safe::{
     ClipOp, Data, FontArguments, FontMgr, FourByteTag, ISize, ImageInfo, MaskFilter, Paint, PathDirection, RRect,
@@ -12,6 +10,8 @@ use skia_safe::{
     path_builder::ArcSize,
     surfaces,
 };
+use std::cell::RefCell;
+use std::cell::UnsafeCell;
 
 use crate::{Color, IntPoint, Point, Rect, point, renderers::ImageType, rgb};
 
@@ -50,9 +50,51 @@ impl super::TextBlobType<Renderer> for TextBlob {
     }
 }
 
+#[derive(Hash, PartialEq, Eq)]
+struct VariantKey {
+    id: usize,
+    axes: Vec<([u8; 4], u32)>,
+}
+
 #[derive(Default)]
 pub struct Renderer {
     typefaces: FxHashMap<usize, Typeface>,
+    variants: RefCell<FxHashMap<VariantKey, Typeface>>,
+}
+
+fn axis_tag(axis: &str) -> [u8; 4] {
+    let mut tag = *b"    ";
+    for (dst, src) in tag.iter_mut().zip(axis.bytes()) {
+        *dst = src;
+    }
+    tag
+}
+
+impl Renderer {
+    fn variant(&self, id: usize, variables: &[FontVariable]) -> Typeface {
+        let base = &self.typefaces[&id];
+        if variables.is_empty() {
+            return base.clone();
+        }
+        let key = VariantKey { id, axes: variables.iter().map(|v| (axis_tag(&v.axis), v.value.to_bits())).collect() };
+        self.variants
+            .borrow_mut()
+            .entry(key)
+            .or_insert_with_key(|key| {
+                let coordinates: Vec<Coordinate> = key
+                    .axes
+                    .iter()
+                    .map(|&(t, bits)| Coordinate {
+                        axis: FourByteTag::from_chars(t[0] as char, t[1] as char, t[2] as char, t[3] as char),
+                        value: f32::from_bits(bits),
+                    })
+                    .collect();
+                let args = FontArguments::default()
+                    .set_variation_design_position(VariationPosition { coordinates: &coordinates });
+                base.clone_with_arguments(&args).expect("failed to apply font variations")
+            })
+            .clone()
+    }
 }
 
 impl super::RendererType for Renderer {
@@ -65,31 +107,19 @@ impl super::RendererType for Renderer {
     type Path = Path;
 
     fn add_typeface(&mut self, id: impl Into<usize>, data: &[u8]) {
+        let id = id.into();
         let mgr = FontMgr::default();
-        self.typefaces.insert(id.into(), mgr.new_from_data(Data::new_copy(data), None).unwrap());
+        let typeface = mgr.new_from_data(Data::new_copy(data), None).expect("invalid font data");
+        self.variants.get_mut().retain(|key, _| key.id != id);
+        self.typefaces.insert(id, typeface);
     }
 
     fn create_font(&self, id: impl Into<usize>, font_size: f32, variables: Vec<FontVariable>) -> Font {
-        let mut coordinates: Vec<Coordinate> = vec![];
-        for variable in variables {
-            let mut chars = variable.axis.chars();
-            coordinates.push(Coordinate {
-                axis: FourByteTag::from_chars(
-                    chars.next().unwrap(),
-                    chars.next().unwrap(),
-                    chars.next().unwrap(),
-                    chars.next().unwrap(),
-                ),
-                value: variable.value,
-            });
-        }
-        let font_args =
-            FontArguments::default().set_variation_design_position(VariationPosition { coordinates: &coordinates });
-        let typeface = &self.typefaces[&id.into()].clone_with_arguments(&font_args).unwrap();
+        let typeface = self.variant(id.into(), &variables);
         let mut font = skia_safe::Font::from_typeface(typeface, font_size);
         font.set_subpixel(true);
         font.set_edging(skia_safe::font::Edging::SubpixelAntiAlias);
-        font.set_hinting(skia_safe::FontHinting::Full);
+        font.set_hinting(skia_safe::FontHinting::Slight);
         Font { font }
     }
 }
