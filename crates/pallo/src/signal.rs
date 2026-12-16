@@ -127,6 +127,15 @@ impl<T: Clone> Clone for Computed<T> {
     }
 }
 
+impl<T> Computed<T> {
+    fn runtime(&self) -> Option<&Rc<Runtime>> {
+        match self {
+            Computed::Dynamic { rt, .. } => Some(rt),
+            Computed::Static { .. } => None,
+        }
+    }
+}
+
 impl<T: Clone + 'static> Computed<T> {
     fn new(rt: Rc<Runtime>, getter: impl Fn() -> T + 'static) -> Self {
         let id = ComputedData::new(&rt);
@@ -158,13 +167,15 @@ impl<T: Clone + 'static> Computed<T> {
     pub fn next(&self) -> Option<T> {
         match self {
             Computed::Dynamic { id, rt, .. } => {
-                if rt.computeds.borrow()[id.0].as_ref().unwrap().dirty {
+                let output = if rt.computeds.borrow()[id.0].as_ref().unwrap().dirty {
                     let prev_computed = {
                         let temp = &mut rt.computeds.borrow_mut()[id.0];
                         let computed = temp.as_mut().unwrap();
                         let mut signals = rt.signals.borrow_mut();
                         for signal_id in computed.dependencies.drain() {
-                            signals[signal_id.0].as_mut().unwrap().dependents.remove(id);
+                            if let Some(signal) = signals[signal_id.0].as_mut() {
+                                signal.dependents.remove(id);
+                            }
                         }
                         computed.dirty = false;
 
@@ -181,7 +192,9 @@ impl<T: Clone + 'static> Computed<T> {
                     output
                 } else {
                     None
-                }
+                };
+
+                output
             }
             Computed::Static { has_supplied_once, value } => {
                 if !*has_supplied_once.borrow() {
@@ -195,6 +208,12 @@ impl<T: Clone + 'static> Computed<T> {
     }
 
     pub fn into_memo(self) -> Memo<T> {
+        match &self {
+            Computed::Dynamic { id, rt, .. } => {
+                rt.computeds.borrow_mut()[id.0].as_mut().unwrap().dirty = true;
+            }
+            Computed::Static { has_supplied_once, .. } => *has_supplied_once.borrow_mut() = false,
+        }
         Memo { computed: self, last_value: RefCell::new(None) }
     }
 }
@@ -205,7 +224,12 @@ pub trait MapComputed<I, O> {
 
 impl<A: Clone + 'static, B: Clone + 'static, O: Clone + 'static> MapComputed<(A, B), O> for (Computed<A>, Computed<B>) {
     fn map(self, mapper: impl Fn((A, B)) -> O + 'static) -> Computed<O> {
-        self.0.map(move |a| (mapper)((a, self.1.get())))
+        let (a, b) = self;
+        let rt = a.runtime().or(b.runtime()).cloned();
+        match rt {
+            Some(rt) => Computed::new(rt, move || (mapper)((a.get(), b.get()))),
+            None => Computed::new_static((mapper)((a.get(), b.get()))),
+        }
     }
 }
 
@@ -213,14 +237,27 @@ impl<A: Clone + 'static, B: Clone + 'static, C: Clone + 'static, O: Clone + 'sta
     for (Computed<A>, Computed<B>, Computed<C>)
 {
     fn map(self, mapper: impl Fn((A, B, C)) -> O + 'static) -> Computed<O> {
-        self.0.map(move |a| (mapper)((a, self.1.get(), self.2.get())))
+        let (a, b, c) = self;
+        let rt = a.runtime().or(b.runtime()).or(c.runtime()).cloned();
+        match rt {
+            Some(rt) => Computed::new(rt, move || (mapper)((a.get(), b.get(), c.get()))),
+            None => Computed::new_static((mapper)((a.get(), b.get(), c.get()))),
+        }
     }
 }
 
 impl<T> Drop for Computed<T> {
     fn drop(&mut self) {
         if let Self::Dynamic { rt, id, .. } = self {
-            rt.computeds.borrow_mut()[id.0] = None;
+            let mut computeds = rt.computeds.borrow_mut();
+            if let Some(data) = computeds[id.0].take() {
+                let mut signals = rt.signals.borrow_mut();
+                for signal_id in data.dependencies {
+                    if let Some(signal) = signals[signal_id.0].as_mut() {
+                        signal.dependents.remove(id);
+                    }
+                }
+            }
             rt.free_computed_slots.borrow_mut().push(id.0);
         }
     }
@@ -252,8 +289,8 @@ impl<T: Clone + PartialEq + 'static> Memo<T> {
     }
 
     pub fn get(&self) -> T {
-        self.next();
-        (*self.last_value.borrow()).clone().unwrap() // TODO: verify that unwrapping is always ok
+        debug_assert!(self.computed.runtime().map_or(false, |rt| rt.current_computed_id.borrow().is_none()));
+        self.get_ref().clone()
     }
 
     pub fn get_ref(&self) -> Ref<'_, T> {
@@ -379,7 +416,7 @@ impl<T: Clone + 'static> Signal<T> {
 
 #[cfg(test)]
 mod test {
-    use crate::SignalCx;
+    use crate::{Computed, MapComputed, SignalCx};
 
     #[test]
     fn computed_returns_value_when_either_dependency_changes() {
@@ -441,5 +478,46 @@ mod test {
         assert_eq!(contains_a.next(), None);
         assert_eq!(eff.next(), Some(6.0));
         assert_eq!(eff.next(), None);
+    }
+
+    #[test]
+    fn dropped_computed_slot_reuse_is_not_dirtied_by_old_dependencies() {
+        let cx = SignalCx::new();
+        let a = cx.signal(1);
+        {
+            let a = a.clone();
+            let c = cx.computed(move || a.get());
+            assert_eq!(c.next(), Some(1)); // registers a -> c
+        } // c dropped, its slot is freed
+        let b = cx.signal(2);
+        let c2 = {
+            let b = b.clone();
+            cx.computed(move || b.get()) // reuses c's slot
+        };
+        assert_eq!(c2.next(), Some(2));
+        a.set(5); // c2 never read `a`
+        assert_eq!(c2.next(), None);
+    }
+
+    #[test]
+    fn tuple_map_with_static_first_element_stays_reactive() {
+        let cx = SignalCx::new();
+        let s = cx.signal(1);
+        let c = (Computed::from(10), s.as_computed()).map(|(a, b)| a + b);
+        assert_eq!(c.next(), Some(11));
+        s.set(5);
+        assert_eq!(c.next(), Some(15));
+
+        let c3 = (Computed::from(1), Computed::from(2), s.as_computed()).map(|(a, b, c)| a + b + c);
+        assert_eq!(c3.next(), Some(8));
+        s.set(10);
+        assert_eq!(c3.next(), Some(13));
+    }
+
+    #[test]
+    fn tuple_map_of_all_statics_is_static() {
+        let c = (Computed::from(1), Computed::from(2)).map(|(a, b)| a + b);
+        assert!(matches!(c, Computed::Static { .. }));
+        assert_eq!(c.get(), 3);
     }
 }
