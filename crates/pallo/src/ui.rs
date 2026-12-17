@@ -131,7 +131,7 @@ impl<A: App> UI<A> {
         let start = Instant::now();
 
         let scale_factor = self.ui_context.platform.get_scale_factor();
-        if scale_factor != self.ui_context.scale_factor.get_fast() {
+        if scale_factor != self.ui_context.scale_factor.get_untracked() {
             self.on_event(WindowEvent::Resized(self.last_window_size));
         }
 
@@ -212,7 +212,7 @@ impl<A: App> UI<A> {
         // draw
         if let Some(mut frame) = self.ui_context.platform.new_frame() {
             let mut canvas = frame.canvas();
-            canvas.set_scale_factor(self.ui_context.scale_factor.get_fast());
+            canvas.set_scale_factor(self.ui_context.scale_factor.get_untracked());
             canvas.scale(self.ui_context.ui_scale);
             {
                 let start = Instant::now();

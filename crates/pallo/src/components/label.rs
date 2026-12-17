@@ -368,11 +368,11 @@ impl TextInput {
     }
 
     fn get_cursor_x(&self, index: i32) -> f32 {
-        self.label.text.get_glyph_widths(&self.edited_text.get_fast())[0..index as usize].iter().sum()
+        self.label.text.get_glyph_widths(&self.edited_text.get_untracked())[0..index as usize].iter().sum()
     }
 
     fn get_cursor_index(&self, position: f32) -> i32 {
-        let text = self.edited_text.get_fast();
+        let text = self.edited_text.get_untracked();
         let mut min_distance = f32::MAX;
         let mut min_distance_index = 0;
         let mut p = 0.0;
@@ -399,7 +399,7 @@ impl TextInput {
     }
 
     pub fn is_editing(&self) -> bool {
-        self.is_editing.get_fast()
+        self.is_editing.get_untracked()
     }
 
     pub fn set_editable(&mut self, editable: bool) {
@@ -417,7 +417,7 @@ impl TextInput {
 
     fn move_caret(&mut self, position: i32, move_anchor: bool) {
         self.caret_animation_counter = 0.0;
-        self.caret_index = position.clamp(0, self.edited_text.get_fast().len() as i32);
+        self.caret_index = position.clamp(0, self.edited_text.get_untracked().len() as i32);
         if move_anchor {
             self.anchor_index = self.caret_index;
         }
@@ -487,12 +487,12 @@ impl TextInput {
 
     pub fn select_all(&mut self) {
         self.anchor_index = 0;
-        self.caret_index = self.edited_text.get_fast().len() as i32;
+        self.caret_index = self.edited_text.get_untracked().len() as i32;
         self.update_caret_positions();
     }
 
     pub fn set_cursor_position(&mut self, pos: i32) {
-        self.anchor_index = pos.clamp(0, self.edited_text.get_fast().len() as i32);
+        self.anchor_index = pos.clamp(0, self.edited_text.get_untracked().len() as i32);
         self.caret_index = self.anchor_index;
         self.update_caret_positions();
     }
@@ -532,16 +532,16 @@ impl TextInput {
                 }
             }
             Event::FocusChanged(_) => {
-                if !self.is_editing.get_fast() && self.is_focused(cx) {
+                if !self.is_editing.get_untracked() && self.is_focused(cx) {
                     self.start_edit(cx);
-                } else if self.is_editing.get_fast() && !self.is_focused(cx) {
+                } else if self.is_editing.get_untracked() && !self.is_focused(cx) {
                     self.is_editing.set(false);
                 }
             }
             Event::PointerDown(pointer) => {
                 if self.is_hovered(pointer) {
                     let time_since_edit_start = (Instant::now() - self.start_edit_time).as_millis();
-                    if time_since_edit_start > 50 && self.is_editing.get_fast() {
+                    if time_since_edit_start > 50 && self.is_editing.get_untracked() {
                         if cx.num_clicks.is_multiple_of(2) {
                             self.select_all();
                         } else {
@@ -550,7 +550,7 @@ impl TextInput {
                             let cursor_index = self.get_cursor_index(x);
                             self.move_caret(cursor_index, true);
                         }
-                    } else if !self.is_editing.get_fast() {
+                    } else if !self.is_editing.get_untracked() {
                         self.start_edit(cx);
                     }
                 }
@@ -558,7 +558,7 @@ impl TextInput {
             Event::PointerMove(pointer) => {
                 if self.is_pressed(pointer) {
                     let time_since_edit_start = (Instant::now() - self.start_edit_time).as_millis();
-                    if time_since_edit_start > 400 && self.is_editing.get_fast() {
+                    if time_since_edit_start > 400 && self.is_editing.get_untracked() {
                         let text_bounds = self.get_aligned_text_bounds(cx);
                         let x = pointer.position.x - text_bounds.left() - self.x_scroll_offset;
                         let cursor_index = self.get_cursor_index(x);
@@ -567,9 +567,9 @@ impl TextInput {
                 }
             }
             Event::WindowFocusChanged(is_focused) => {
-                if !*is_focused && self.is_editing.get_fast() {
+                if !*is_focused && self.is_editing.get_untracked() {
                     self.is_editing.set(false);
-                    return Some(self.edited_text.get_fast());
+                    return Some(self.edited_text.get_untracked());
                 }
             }
             Event::Keydown { key, captured } => {
@@ -577,11 +577,11 @@ impl TextInput {
                     match key {
                         Key::Named(NamedKey::Enter) => {
                             *captured = true;
-                            if !self.is_editing.get_fast() {
+                            if !self.is_editing.get_untracked() {
                                 self.start_edit(cx);
                             } else {
                                 self.is_editing.set(false);
-                                return Some(self.edited_text.get_fast());
+                                return Some(self.edited_text.get_untracked());
                             }
                         }
                         Key::Named(NamedKey::Escape) => {
@@ -604,7 +604,7 @@ impl TextInput {
                             *captured = true;
                         }
                         Key::Named(NamedKey::ArrowUp) => {
-                            self.move_caret(self.edited_text.get_fast().len() as i32, !cx.mods.shift);
+                            self.move_caret(self.edited_text.get_untracked().len() as i32, !cx.mods.shift);
                             *captured = true;
                         }
                         Key::Named(NamedKey::ArrowDown) => {
@@ -615,7 +615,7 @@ impl TextInput {
                             if self.anchor_index != self.caret_index {
                                 self.remove_selected_text();
                             } else if self.caret_index > 0 && !self.readonly {
-                                let mut text = self.edited_text.get_fast();
+                                let mut text = self.edited_text.get_untracked();
                                 text.remove(self.caret_index as usize - 1);
                                 self.edited_text.set(text);
                                 self.move_caret(self.caret_index - 1, true);
@@ -631,18 +631,18 @@ impl TextInput {
                             } else if ch == "c" && cx.mods.meta {
                                 let start = self.caret_index.min(self.anchor_index) as usize;
                                 let end = self.caret_index.max(self.anchor_index) as usize;
-                                let text = (&self.edited_text.get_fast())[start..end].to_owned();
+                                let text = (&self.edited_text.get_untracked())[start..end].to_owned();
                                 cx.platform.clipboard().write_string(text);
                             } else if !self.readonly {
-                                let text = self.edited_text.get_fast();
+                                let text = self.edited_text.get_untracked();
                                 if let Some(ch) = (self.map_char)(&text, ch, self.caret_index) {
-                                    if !self.is_editing.get_fast() {
+                                    if !self.is_editing.get_untracked() {
                                         self.start_edit(cx);
                                     }
                                     if self.anchor_index != self.caret_index {
                                         self.remove_selected_text();
                                     }
-                                    let mut text = self.edited_text.get_fast();
+                                    let mut text = self.edited_text.get_untracked();
                                     text.insert_str(self.caret_index as usize, &ch);
                                     self.edited_text.set(text);
                                     self.move_caret(self.caret_index + 1, true);
@@ -654,7 +654,7 @@ impl TextInput {
                     }
                 } else if let Key::Named(NamedKey::Enter) = key
                     && self.is_focused(cx)
-                    && !self.is_editing.get_fast()
+                    && !self.is_editing.get_untracked()
                 {
                     self.start_edit(cx);
                 }
@@ -674,7 +674,7 @@ impl<A: App> Component<A> for TextInput {
             let text_bounds = self.get_aligned_text_bounds(cx);
             self.label.text.draw(canvas, text_bounds.with_x_offset(self.x_scroll_offset));
 
-            if self.is_editing.get_fast() {
+            if self.is_editing.get_untracked() {
                 let caret_pos = self.caret_position + self.x_scroll_offset;
                 let anchor_pos = self.anchor_position + self.x_scroll_offset;
                 let caret_bounds = self.get_aligned_text_bounds(cx).with_expansion(Expansion::y(4.0));

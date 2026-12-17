@@ -354,7 +354,7 @@ impl<T: 'static> Signal<T> {
         self.value.borrow()
     }
 
-    pub fn get_ref_fast(&self) -> Ref<'_, T> {
+    pub fn get_ref_untracked(&self) -> Ref<'_, T> {
         self.value.borrow()
     }
 
@@ -409,7 +409,7 @@ impl<T: Clone + 'static> Signal<T> {
         self.value.borrow().clone()
     }
 
-    pub fn get_fast(&self) -> T {
+    pub fn get_untracked(&self) -> T {
         self.value.borrow().clone()
     }
 }

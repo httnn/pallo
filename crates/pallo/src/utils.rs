@@ -71,7 +71,7 @@ impl CachedCanvas {
     }
 
     pub fn layout<A: App>(&mut self, cx: &mut Cx<A>, bounds: Rect) {
-        self.surface = Surface::new(bounds.size().to_int(), cx.scale_factor.get_fast());
+        self.surface = Surface::new(bounds.size().to_int(), cx.scale_factor.get_untracked());
     }
 
     pub fn mark_dirty(&mut self) {
@@ -81,7 +81,7 @@ impl CachedCanvas {
     pub fn draw<A: App>(&self, cx: &mut Cx<A>, canvas: &mut Canvas, draw: impl FnOnce(&mut Cx<A>, &mut Canvas)) {
         if self.dirty.load(std::sync::atomic::Ordering::Relaxed) {
             let mut canvas = self.surface.get_canvas();
-            canvas.set_scale_factor(cx.scale_factor.get_fast());
+            canvas.set_scale_factor(cx.scale_factor.get_untracked());
             (draw)(cx, &mut canvas);
             self.dirty.store(false, std::sync::atomic::Ordering::Relaxed);
         }
