@@ -56,6 +56,7 @@ pub trait PlatformCommon {
     fn end_frame(&mut self, frame: Self::Frame);
 }
 
+#[derive(Debug)]
 pub struct FileOpenOptions {
     pub filetype_desc: String,
     pub extensions: Vec<String>,

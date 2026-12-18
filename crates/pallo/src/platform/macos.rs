@@ -141,14 +141,16 @@ impl PlatformCommon for Platform {
             panel.setCanChooseDirectories(opts.folder);
             panel.setAllowsMultipleSelection(opts.multi);
             panel.setTitle(Some(&NSString::from_str(&opts.filetype_desc)));
-            panel.setAllowedContentTypes(&NSArray::from_retained_slice(
-                opts.extensions
-                    .into_iter()
-                    .filter_map(|s| UTType::typeWithFilenameExtension(&NSString::from_str(&s)))
-                    .map(|s| s.retain())
-                    .collect::<Vec<Retained<UTType>>>()
-                    .as_slice(),
-            ));
+            if opts.files {
+                panel.setAllowedContentTypes(&NSArray::from_retained_slice(
+                    opts.extensions
+                        .into_iter()
+                        .filter_map(|s| UTType::typeWithFilenameExtension(&NSString::from_str(&s)))
+                        .map(|s| s.retain())
+                        .collect::<Vec<Retained<UTType>>>()
+                        .as_slice(),
+                ));
+            }
             let result_panel = panel.clone();
             if let Some(window) = self.ns_view.window() {
                 panel.beginSheetModalForWindow_completionHandler(

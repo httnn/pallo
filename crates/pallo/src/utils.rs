@@ -89,6 +89,7 @@ impl CachedCanvas {
     }
 }
 
+#[derive(Debug)]
 pub struct Later<T> {
     value: Arc<Mutex<Option<T>>>,
     context: Arc<Mutex<Option<Box<dyn Any + Send>>>>,
