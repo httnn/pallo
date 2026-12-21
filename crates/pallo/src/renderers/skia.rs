@@ -288,7 +288,7 @@ impl RasterSurfaceType<Renderer> for Surface {
                 None,
                 None,
             )
-            .unwrap()
+            .expect("Failed to crate surface.")
             .into(),
         }
     }
@@ -568,19 +568,16 @@ impl super::CanvasType<Renderer> for Canvas<'_> {
     }
 
     fn backdrop_filter(&mut self, bounds: Rect, amount: f32) -> &mut Self {
-        self.canvas.save();
-        self.canvas.save_layer(
-            &SaveLayerRec::default().bounds(&rect_to_rect(bounds)).backdrop(
-                &image_filters::blur(
-                    (amount, amount),
-                    Some(skia_safe::TileMode::Clamp),
-                    None,
-                    Some(CropRect::from(rect_to_rect(bounds))),
-                )
-                .unwrap(),
-            ),
-        );
-        self.canvas.restore();
+        if let Some(blur) = image_filters::blur(
+            (amount, amount),
+            Some(skia_safe::TileMode::Clamp),
+            None,
+            Some(CropRect::from(rect_to_rect(bounds))),
+        ) {
+            self.canvas.save();
+            self.canvas.save_layer(&SaveLayerRec::default().bounds(&rect_to_rect(bounds)).backdrop(&blur));
+            self.canvas.restore();
+        }
         self
     }
 

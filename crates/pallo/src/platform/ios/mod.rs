@@ -77,7 +77,7 @@ define_class!(
                     .map(|i| i.itemProvider().suggestedName().map(|n| n.to_string()).unwrap_or("".into()))
                     .collect(),
             ));
-            let mtm = MainThreadMarker::new().unwrap();
+            let mtm = MainThreadMarker::new().expect("Needs to be called on main thread.");
             let instance = UIDropProposal::alloc(mtm);
             Retained::into_raw(UIDropProposal::initWithDropOperation(instance, UIDropOperation::Copy))
         }
@@ -365,7 +365,7 @@ impl PlatformCommon for Platform {
     }
 
     fn end_frame(&mut self, frame: Frame) {
-        self.direct_context.flush_and_submit();
+        let _ = self.direct_context.flush_and_submit();
 
         drop(frame.surface);
         let command_buffer = self.command_queue.commandBuffer().unwrap();
@@ -392,7 +392,7 @@ impl Platform {
         let event_queue = Arc::new(Mutex::new(VecDeque::new()));
 
         let drag_and_drop_delegate = {
-            let mtm = MainThreadMarker::new().unwrap();
+            let mtm = MainThreadMarker::new().expect("Needs to be called on main thread.");
             let delegate = TahtiDragAndDropDelegate::new(mtm, event_queue.clone());
             let instance = UIDropInteraction::alloc(mtm);
             let interaction = UIDropInteraction::initWithDelegate(

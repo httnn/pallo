@@ -257,7 +257,7 @@ impl<A: App> Component<A> for Label {
 pub type CharMapper = fn(&String, &String, i32) -> Option<String>;
 
 pub const NUMBER_INPUT_CHAR_MAPPER: CharMapper = |_text, char, _caret| {
-    let mut ch = char.to_lowercase().chars().next().unwrap();
+    let mut ch = char.to_lowercase().chars().next()?;
     if ch == ',' {
         ch = '.';
     }
@@ -268,7 +268,7 @@ pub const NUMBER_INPUT_CHAR_MAPPER: CharMapper = |_text, char, _caret| {
 };
 
 pub const NAME_INPUT_CHAR_MAPPER: CharMapper = |_text, char, _caret| {
-    let mut ch = char.to_lowercase().chars().next().unwrap();
+    let mut ch = char.to_lowercase().chars().next()?;
     if ch == ',' {
         ch = '.';
     }
