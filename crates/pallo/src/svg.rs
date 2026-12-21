@@ -285,8 +285,15 @@ impl Clone for Svg {
 }
 
 impl Svg {
-    pub fn new(svg: &'static str) -> Result<Self, String> {
-        Ok(Self { scale: 1.0, translation: Default::default(), shape: get_shape(svg)?.into() })
+    pub fn new(svg: &'static str) -> Self {
+        Self {
+            scale: 1.0,
+            translation: Default::default(),
+            shape: Rc::new(get_shape(svg).unwrap_or_else(|e| {
+                dbg!("Failed to create SVG", e);
+                SvgShape { paths: vec![], viewbox: Rect::default() }
+            })),
+        }
     }
 
     pub fn set_bounds<A: App>(&mut self, _cx: &mut Cx<A>, target_rect: Rect) {

@@ -26,7 +26,9 @@ impl Animations {
     }
 
     pub fn set(&mut self, id: &AnimationId, value: f32) {
-        self.list.get_mut(id).unwrap().set(value);
+        if let Some(item) = self.list.get_mut(id) {
+            item.set(value);
+        }
     }
 
     pub fn get(&mut self, id: &AnimationId) -> f32 {
